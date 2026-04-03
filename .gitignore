@@ -1,0 +1,57 @@
+# Build directories and artifacts
+out/
+build/
+cmake-build-*/
+*.o
+*.obj
+*.a
+*.lib
+*.so
+*.dylib
+*.dll
+*.exe
+*.pdb
+
+# IDE and editor files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+*.user
+*.swp
+.clangd/
+
+# OS files
+.DS_Store
+Thumbs.db
+*.lnk
+
+# CMake
+CMakeLists.txt.user
+*_autogen/
+CMakeUserPresets.json
+CMakePresets.json.user
+
+# Generated files
+*.cmake.bak
+*.orig
+
+# Logs
+*.log
+build.log
+
+# Dependencies (if locally installed)
+vcpkg_installed/
+.conan/
+
+# Third-party (downloaded during build)
+third_party/cef/
+
+# Local configuration (if contains sensitive data)
+data/settings.cfg
+
+# Temporary files
+*.tmp
+*.temp
+.cache/
