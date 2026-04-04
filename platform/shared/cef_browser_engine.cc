@@ -13,9 +13,11 @@
 #include "include/cef_browser.h"
 #include "include/cef_client.h"
 #include "include/cef_command_line.h"
+#include "include/cef_download_handler.h"
 #include "include/cef_display_handler.h"
 #include "include/cef_load_handler.h"
 #include "include/cef_sandbox_win.h"
+#include "browser/navigation/internal_pages.h"
 #include "platform/shared/cef_bootstrap.h"
 
 namespace platform::shared {
@@ -47,7 +49,8 @@ class BrowserCefApp final : public CefApp, public CefBrowserProcessHandler {
 class BrowserCefClient final : public CefClient,
                                public CefLifeSpanHandler,
                                public CefDisplayHandler,
-                               public CefLoadHandler {
+                               public CefLoadHandler,
+                               public CefDownloadHandler {
  public:
   BrowserCefClient(browser::tabs::TabId tab_id, IBrowserEngineObserver* observer)
       : tab_id_(tab_id), observer_(observer) {}
@@ -55,6 +58,7 @@ class BrowserCefClient final : public CefClient,
   CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler() override { return this; }
   CefRefPtr<CefDisplayHandler> GetDisplayHandler() override { return this; }
   CefRefPtr<CefLoadHandler> GetLoadHandler() override { return this; }
+  CefRefPtr<CefDownloadHandler> GetDownloadHandler() override { return this; }
 
   void OnAfterCreated(CefRefPtr<CefBrowser> browser) override { browser_ = browser; }
 
@@ -71,7 +75,11 @@ class BrowserCefClient final : public CefClient,
   void OnAddressChange(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame,
                        const CefString& url) override {
     if (observer_ != nullptr && frame->IsMain()) {
-      observer_->OnTabAddressChanged(tab_id_, url.ToString());
+      const std::string resolved_url = url.ToString();
+      observer_->OnTabAddressChanged(
+          tab_id_, resolved_url == browser::navigation::GetNewTabDataUrl()
+                       ? browser::navigation::kNewTabUrl
+                       : resolved_url);
     }
   }
 
@@ -86,6 +94,37 @@ class BrowserCefClient final : public CefClient,
     if (observer_ != nullptr) {
       observer_->OnTabLoadingStateChanged(tab_id_, is_loading, can_go_back, can_go_forward);
     }
+  }
+
+  bool OnBeforeDownload(CefRefPtr<CefBrowser>, CefRefPtr<CefDownloadItem> item,
+                        const CefString& suggested_name,
+                        CefRefPtr<CefBeforeDownloadCallback> callback) override {
+    const std::string target_path = suggested_name.ToString();
+    if (observer_ != nullptr) {
+      observer_->OnDownloadUpdated(tab_id_, item->GetURL().ToString(), target_path, "started");
+    }
+    if (callback != nullptr) {
+      callback->Continue(target_path, true);
+      return true;
+    }
+    return false;
+  }
+
+  void OnDownloadUpdated(CefRefPtr<CefBrowser>, CefRefPtr<CefDownloadItem> item,
+                         CefRefPtr<CefDownloadItemCallback>) override {
+    if (observer_ == nullptr) {
+      return;
+    }
+
+    std::string status = "in_progress";
+    if (item->IsComplete()) {
+      status = "completed";
+    } else if (item->IsCanceled() || item->IsInterrupted()) {
+      status = "failed";
+    }
+
+    observer_->OnDownloadUpdated(tab_id_, item->GetURL().ToString(),
+                                 item->GetFullPath().ToString(), status);
   }
 
  private:
@@ -158,8 +197,9 @@ class CefBrowserEngine final : public IBrowserEngine {
     auto client = new BrowserCefClient(tab_id, observer_);
     CefBrowserSettings browser_settings;
     const bool created =
-        CefBrowserHost::CreateBrowser(window_info, client, initial_url, browser_settings, nullptr,
-                                      nullptr);
+        CefBrowserHost::CreateBrowser(window_info, client,
+                                      browser::navigation::ResolveEngineUrl(initial_url),
+                                      browser_settings, nullptr, nullptr);
 
     if (created) {
       tabs_[tab_id] = BrowserTab{hwnd, client};
@@ -223,7 +263,8 @@ class CefBrowserEngine final : public IBrowserEngine {
   void Navigate(browser::tabs::TabId, const std::string& url) override {
     const auto it = tabs_.find(active_tab_id_);
     if (it != tabs_.end() && it->second.client != nullptr && it->second.client->browser() != nullptr) {
-      it->second.client->browser()->GetMainFrame()->LoadURL(url);
+      it->second.client->browser()->GetMainFrame()->LoadURL(
+          browser::navigation::ResolveEngineUrl(url));
       status_text_ = "CEF browser attached.\r\nURL: " + url;
     }
   }

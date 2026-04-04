@@ -11,6 +11,7 @@ struct TabState {
   TabId id = 0;
   std::string title = "New Tab";
   std::string url = "browser://newtab";
+  std::string last_recorded_history_url;
   bool is_loading = false;
   bool can_go_back = false;
   bool can_go_forward = false;

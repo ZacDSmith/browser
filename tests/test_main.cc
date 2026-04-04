@@ -6,10 +6,13 @@
 
 void RegisterNavigationTests();
 void RegisterTabsTests();
+void RegisterBookmarksTests();
 void RegisterSettingsTests();
 void RegisterDownloadsTests();
+void RegisterHistoryTests();
 void RegisterPrivateModeTests();
 void RegisterAppConfigTests();
+void RegisterWindowControllerTests();
 
 namespace {
 
@@ -23,9 +26,12 @@ std::vector<NamedTest> BuildTests() {
       {"navigation", &RegisterNavigationTests},
       {"app_config", &RegisterAppConfigTests},
       {"tabs", &RegisterTabsTests},
+      {"bookmarks", &RegisterBookmarksTests},
       {"settings", &RegisterSettingsTests},
       {"downloads", &RegisterDownloadsTests},
+      {"history", &RegisterHistoryTests},
       {"private_mode", &RegisterPrivateModeTests},
+      {"window_controller", &RegisterWindowControllerTests},
   };
 }
 

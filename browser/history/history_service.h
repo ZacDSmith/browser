@@ -14,7 +14,7 @@ class HistoryService {
  public:
   explicit HistoryService(bool private_mode);
 
-  void RecordVisit(const std::string& url, const std::string& title);
+  bool RecordVisit(const std::string& url, const std::string& title);
   const std::vector<HistoryEntry>& entries() const;
 
  private:

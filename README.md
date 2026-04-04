@@ -1,25 +1,52 @@
 # <Browser>
 
-`<Browser>` is a Chromium-based desktop browser scaffold optimized for a small team shipping a maintainable MVP on Windows and macOS first. The initial architecture prefers CEF so we can ship a usable browser shell without taking on the full operational burden of a raw Chromium fork.
+`<Browser>` is a Chromium-based desktop browser MVP built with a thin native C++ host and a CEF-first architecture. The project is optimized for a solo developer or very small team that wants a maintainable path to a usable desktop browser without taking on full Chromium fork maintenance on day one.
 
-## Architecture Summary
+## Status
 
-- Base: CEF-backed native host with a narrow browser-engine adapter layer in `platform/shared`.
-- UI: thin native window shell first, with browser UI code isolated from engine integration code.
-- State: explicit services for tabs, navigation, settings, downloads, bookmarks, history, and profiles.
-- Branding: app identity, about text, icons, and product strings are centralized so later customization does not require touching engine code.
-- Delivery strategy: compile and run every milestone, even before CEF is present, via a `mock` browser engine path.
+Current state:
 
-## Milestone Plan
+- CEF-backed desktop browsing is working on Windows
+- multi-tab browsing is working
+- address bar / omnibox, back, forward, reload, and stop are working
+- internal new-tab page is implemented
+- visible history, downloads, bookmarks, and settings surfaces are implemented
+- private-window launch flow is implemented
+- mock mode and automated tests are available for fast local development without CEF
 
-- `M0`: architecture docs, repo scaffold, build instructions, test harness, mock shell.
-- `M1`: CEF integration path, single-window navigation, omnibox, back/forward/reload/stop.
-- `M2`: real per-tab browser instances, tab switching, crash session persistence, new tab page.
-- `M3`: bookmarks, history, downloads manager, persistence.
-- `M4`: settings UI, profile support, private mode, isolated state handling.
-- `M5`: packaging, CI hardening, crash reporting hooks, logging polish.
+Still intentionally rough:
 
-## Repo Tree
+- Windows UI is thin and functional, not polished
+- bookmarks, history, and downloads are MVP surfaces, not final product UX
+- session/crash recovery, packaging, CI hardening, and crash-reporting polish are still in later milestones
+- macOS and Linux shells are not complete yet
+
+## Why CEF
+
+The initial base is CEF because it gives us Chromium rendering, the expected multi-process model, and a much smaller maintenance burden than a raw Chromium fork. The engine boundary is intentionally narrow so product/UI code stays isolated from the browser embedding layer.
+
+See:
+
+- `docs/adr/0001-browser-base.md`
+- `docs/architecture.md`
+
+## What Works Today
+
+- single-window desktop browser shell
+- multi-tab support
+- URL entry and search-style omnibox normalization
+- back / forward / reload / stop
+- internal new-tab page
+- bookmarks panel
+- history panel
+- downloads panel
+- settings panel with startup URL persistence
+- visible private-window launch flow
+- profile/private-mode state surfaced in settings
+- mock engine path for non-CEF builds
+- lightweight automated test harness
+
+## Repository Layout
 
 ```text
 .
@@ -42,7 +69,8 @@
 |   |-- build.md
 |   |-- milestones.md
 |   |-- risk-register.md
-|   `-- threat-model.md
+|   |-- threat-model.md
+|   `-- phase-2-backlog.md
 |-- platform
 |   |-- mac
 |   |-- shared
@@ -52,28 +80,78 @@
 `-- tools
 ```
 
-## First Files To Create
+## Build
 
-- `docs/architecture.md`
-- `docs/adr/0001-browser-base.md`
-- `docs/milestones.md`
+Mock mode, no CEF required:
+
+```powershell
+cmake -S . -B out/build
+cmake --build out/build --config Debug
+ctest --test-dir out/build --output-on-failure -C Debug
+```
+
+CEF mode:
+
+```powershell
+cmake -S . -B out/build-cef -DENABLE_CEF=ON -DCEF_ROOT=third_party/cef
+cmake --build out/build-cef --config Debug
+```
+
+Run:
+
+```powershell
+.\out\build-cef\Debug\browser_shell.exe
+```
+
+More detail:
+
 - `docs/build.md`
-- `CMakeLists.txt`
-- `browser/app/main.cc`
-- `browser/app/browser_application.{h,cc}`
-- `platform/shared/browser_engine.{h,cc}`
-- `platform/windows/native_window.{h,cc}`
-- `tests/test_main.cc`
 
-## First Milestone Scope
+## Tests
 
-This scaffold completes `M0`, completes `M1`, and has active `M2` groundwork in place. It gives us a documented architecture, a buildable native shell, a browser-engine abstraction, persistence-oriented core services, a working CEF-backed browser window, and real per-tab browser host plumbing. A local CEF binary distribution is still required under `third_party/cef` before Chromium content can be hosted.
+The repo includes a lightweight native test binary that covers:
 
-## Constraints And Assumptions
+- app config parsing
+- navigation normalization
+- tabs
+- bookmarks
+- settings persistence
+- history dedupe
+- downloads tracking
+- private-mode isolation
+- window-controller flows
 
-- CEF is not vendored into this repo yet because the SDK is large and platform-specific.
-- The default build uses a mock engine so contributors can compile the host app and tests without first downloading CEF.
-- Google API-backed features like Safe Browsing, sign-in sync, Translate, geolocation provider integration, and Chromium services tied to Google keys are out of MVP scope and called out explicitly in docs.
+Run:
 
-See [architecture.md](/c:/Users/Ratfi/OneDrive/Desktop/Coding%20Ventures/browser/docs/architecture.md), [milestones.md](/c:/Users/Ratfi/OneDrive/Desktop/Coding%20Ventures/browser/docs/milestones.md), and [build.md](/c:/Users/Ratfi/OneDrive/Desktop/Coding%20Ventures/browser/docs/build.md) for the working plan.
-See [phase-2-backlog.md](/c:/Users/Ratfi/OneDrive/Desktop/Coding%20Ventures/browser/docs/phase-2-backlog.md) for deliberately deferred features.
+```powershell
+.\out\build\Debug\browser_tests.exe
+```
+
+## Roadmap
+
+- `M0`: architecture, scaffold, build, test harness
+- `M1`: real CEF browser window and navigation
+- `M2`: tabbed browsing and new-tab flow
+- `M3`: visible bookmarks, history, downloads surfaces
+- `M4`: visible settings and private-mode flow
+- `M5`: packaging, CI, crash/logging polish
+
+See:
+
+- `docs/milestones.md`
+- `docs/risk-register.md`
+- `docs/threat-model.md`
+- `docs/phase-2-backlog.md`
+
+## Constraints
+
+- CEF is not vendored in the repository because the SDK is large and platform-specific.
+- Features that depend on Google services or API keys are out of MVP scope for now, including sync, Safe Browsing integration, Translate integration, and other Google-backed browser services.
+- This project currently prioritizes Windows first, macOS second, Linux later.
+
+## Current Focus
+
+The codebase is now at the point where the next major work is:
+
+- completing the rest of `M4` profile/private-state polish
+- or moving into `M5` packaging, CI, and crash/logging hooks

@@ -17,6 +17,7 @@ add_library(browser_core
   browser/bookmarks/bookmarks_service.cc
   browser/downloads/downloads_service.cc
   browser/history/history_service.cc
+  browser/navigation/internal_pages.cc
   browser/navigation/navigation_controller.cc
   browser/profiles/profile_manager.cc
   browser/settings/settings_store.cc
@@ -169,9 +170,12 @@ if(BUILD_TESTING)
     tests/app_config_tests.cc
     tests/navigation_tests.cc
     tests/tabs_tests.cc
+    tests/bookmarks_tests.cc
     tests/settings_tests.cc
     tests/downloads_tests.cc
+    tests/history_tests.cc
     tests/private_mode_tests.cc
+    tests/window_controller_tests.cc
   )
   target_link_libraries(browser_tests PRIVATE browser_core)
   add_test(NAME browser_tests COMMAND browser_tests)

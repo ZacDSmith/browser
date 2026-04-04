@@ -17,6 +17,7 @@ class DownloadsService {
   explicit DownloadsService(bool private_mode);
 
   void Track(const std::string& url, const std::string& target_path, const std::string& status);
+  void UpdateStatus(const std::string& url, const std::string& target_path, const std::string& status);
   const std::vector<DownloadRecord>& records() const;
 
  private:

@@ -41,6 +41,9 @@ void RegisterNavigationTests() {
   if (normalized != "https://example.com") {
     throw std::runtime_error("expected domain normalization");
   }
+  if (controller.NormalizeInput("") != "browser://newtab") {
+    throw std::runtime_error("expected empty input to produce new tab url");
+  }
 
   controller.Navigate(tab, "openai");
   if (engine.last_command != "navigate") {

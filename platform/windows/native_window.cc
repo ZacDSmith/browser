@@ -14,6 +14,10 @@ namespace {
 constexpr wchar_t kWindowClassName[] = L"BrowserShellMainWindow";
 constexpr wchar_t kTabStripClassName[] = L"STATIC";
 constexpr wchar_t kHostClassName[] = L"STATIC";
+constexpr int kMaxTrackedTabs = 1000;
+constexpr int kTabButtonWidth = 112;
+constexpr int kTabCloseWidth = 24;
+constexpr int kTabSlotWidth = 142;
 
 enum ControlId : int {
   kBackButton = 1001,
@@ -23,6 +27,13 @@ enum ControlId : int {
   kNewTabButton = 1005,
   kAddressEdit = 1006,
   kGoButton = 1007,
+  kDownloadsButton = 1008,
+  kHistoryButton = 1009,
+  kBookmarkButton = 1010,
+  kBookmarksButton = 1011,
+  kSettingsButton = 1012,
+  kSettingsSaveButton = 1013,
+  kPrivateButton = 1014,
 };
 
 std::wstring ToWide(const std::string& input) {
@@ -130,6 +141,28 @@ void NativeWindow::SetNavigationState(bool can_go_back, bool can_go_forward, boo
   if (stop_button_ != nullptr) {
     EnableWindow(stop_button_, is_loading_ ? TRUE : FALSE);
   }
+}
+
+void NativeWindow::SetDownloadsRecords(
+    const std::vector<browser::downloads::DownloadRecord>& records) {
+  downloads_ = records;
+  RefreshDownloadsView();
+}
+
+void NativeWindow::SetHistoryEntries(
+    const std::vector<browser::history::HistoryEntry>& entries) {
+  history_ = entries;
+  RefreshHistoryView();
+}
+
+void NativeWindow::SetBookmarks(const std::vector<browser::bookmarks::Bookmark>& items) {
+  bookmarks_ = items;
+  RefreshBookmarksView();
+}
+
+void NativeWindow::SetSettingsState(const browser::window::SettingsViewModel& settings) {
+  settings_state_ = settings;
+  RefreshSettingsView();
 }
 
 void NativeWindow::SetTabContentAttached(browser::tabs::TabId id, bool attached) {
@@ -248,6 +281,7 @@ bool NativeWindow::CreateMainWindow() {
 void NativeWindow::CreateChildControls() {
   tab_strip_ = CreateWindowExW(0, kTabStripClassName, L"", WS_CHILD | WS_VISIBLE, 0, 0, 100, 40,
                                window_, nullptr, instance_, nullptr);
+  AttachTabStripSubclass();
 
   back_button_ = CreateWindowExW(0, L"BUTTON", L"<-", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 0, 0,
                                  44, 32, window_, reinterpret_cast<HMENU>(kBackButton), instance_,
@@ -264,19 +298,110 @@ void NativeWindow::CreateChildControls() {
   new_tab_button_ =
       CreateWindowExW(0, L"BUTTON", L"+ Tab", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 0, 0, 70, 32,
                       window_, reinterpret_cast<HMENU>(kNewTabButton), instance_, nullptr);
+  private_button_ =
+      CreateWindowExW(0, L"BUTTON", L"Private", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 0, 0, 76,
+                      32, window_, reinterpret_cast<HMENU>(kPrivateButton), instance_, nullptr);
 
   address_edit_ = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", ToWide(address_text_).c_str(),
                                   WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL, 0, 0, 100, 32, window_,
                                   reinterpret_cast<HMENU>(kAddressEdit), instance_, nullptr);
   go_button_ = CreateWindowExW(0, L"BUTTON", L"Go", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 0, 0, 50,
                                32, window_, reinterpret_cast<HMENU>(kGoButton), instance_, nullptr);
+  bookmark_button_ =
+      CreateWindowExW(0, L"BUTTON", L"Bookmark", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 0, 0, 92,
+                      32, window_, reinterpret_cast<HMENU>(kBookmarkButton), instance_, nullptr);
+  settings_button_ =
+      CreateWindowExW(0, L"BUTTON", L"Settings", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 0, 0, 86,
+                      32, window_, reinterpret_cast<HMENU>(kSettingsButton), instance_, nullptr);
+  history_button_ =
+      CreateWindowExW(0, L"BUTTON", L"History", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 0, 0, 80,
+                      32, window_, reinterpret_cast<HMENU>(kHistoryButton), instance_, nullptr);
+  downloads_button_ =
+      CreateWindowExW(0, L"BUTTON", L"Downloads", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 0, 0, 90,
+                      32, window_, reinterpret_cast<HMENU>(kDownloadsButton), instance_, nullptr);
+  bookmarks_button_ =
+      CreateWindowExW(0, L"BUTTON", L"Bookmarks", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 0, 0, 94,
+                      32, window_, reinterpret_cast<HMENU>(kBookmarksButton), instance_, nullptr);
 
   content_area_ = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE, 0, 0, 100, 100, window_,
                                   nullptr, instance_, nullptr);
+  downloads_panel_ =
+      CreateWindowExW(WS_EX_CLIENTEDGE, L"STATIC", L"", WS_CHILD, 0, 0, 100, 100, window_, nullptr,
+                      instance_, nullptr);
+  downloads_list_ =
+      CreateWindowExW(WS_EX_CLIENTEDGE, L"LISTBOX", L"",
+                      WS_CHILD | WS_VISIBLE | LBS_NOTIFY | WS_VSCROLL,
+                      0, 0, 100, 100, downloads_panel_, nullptr, instance_, nullptr);
+  history_panel_ =
+      CreateWindowExW(WS_EX_CLIENTEDGE, L"STATIC", L"", WS_CHILD, 0, 0, 100, 100, window_, nullptr,
+                      instance_, nullptr);
+  history_list_ =
+      CreateWindowExW(WS_EX_CLIENTEDGE, L"LISTBOX", L"",
+                      WS_CHILD | WS_VISIBLE | LBS_NOTIFY | WS_VSCROLL,
+                      0, 0, 100, 100, history_panel_, nullptr, instance_, nullptr);
+  bookmarks_panel_ =
+      CreateWindowExW(WS_EX_CLIENTEDGE, L"STATIC", L"", WS_CHILD, 0, 0, 100, 100, window_, nullptr,
+                      instance_, nullptr);
+  bookmarks_list_ =
+      CreateWindowExW(WS_EX_CLIENTEDGE, L"LISTBOX", L"",
+                      WS_CHILD | WS_VISIBLE | LBS_NOTIFY | WS_VSCROLL,
+                      0, 0, 100, 100, bookmarks_panel_, nullptr, instance_, nullptr);
+  settings_panel_ =
+      CreateWindowExW(WS_EX_CLIENTEDGE, L"STATIC", L"", WS_CHILD, 0, 0, 100, 100, window_, nullptr,
+                      instance_, nullptr);
+  AttachSettingsPanelSubclass();
+  settings_summary_ =
+      CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE | SS_LEFT, 0, 0, 100, 100,
+                      settings_panel_, nullptr, instance_, nullptr);
+  settings_startup_edit_ =
+      CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"", WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL, 0, 0,
+                      100, 28, settings_panel_, nullptr, instance_, nullptr);
+  settings_save_button_ =
+      CreateWindowExW(0, L"BUTTON", L"Save Startup URL", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 0, 0,
+                      140, 30, settings_panel_, reinterpret_cast<HMENU>(kSettingsSaveButton),
+                      instance_, nullptr);
 
   SendMessageW(address_edit_, WM_SETFONT, reinterpret_cast<WPARAM>(GetStockObject(DEFAULT_GUI_FONT)),
                TRUE);
+  SendMessageW(downloads_list_, WM_SETFONT, reinterpret_cast<WPARAM>(GetStockObject(DEFAULT_GUI_FONT)),
+               TRUE);
+  SendMessageW(history_list_, WM_SETFONT, reinterpret_cast<WPARAM>(GetStockObject(DEFAULT_GUI_FONT)),
+               TRUE);
+  SendMessageW(bookmarks_list_, WM_SETFONT,
+               reinterpret_cast<WPARAM>(GetStockObject(DEFAULT_GUI_FONT)), TRUE);
+  SendMessageW(settings_summary_, WM_SETFONT,
+               reinterpret_cast<WPARAM>(GetStockObject(DEFAULT_GUI_FONT)), TRUE);
+  SendMessageW(settings_startup_edit_, WM_SETFONT,
+               reinterpret_cast<WPARAM>(GetStockObject(DEFAULT_GUI_FONT)), TRUE);
+  SendMessageW(settings_save_button_, WM_SETFONT,
+               reinterpret_cast<WPARAM>(GetStockObject(DEFAULT_GUI_FONT)), TRUE);
   SetNavigationState(false, false, false);
+  RefreshDownloadsView();
+  RefreshHistoryView();
+  RefreshBookmarksView();
+  RefreshSettingsView();
+}
+
+void NativeWindow::AttachTabStripSubclass() {
+  if (tab_strip_ == nullptr) {
+    return;
+  }
+
+  SetWindowLongPtrW(tab_strip_, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
+  original_tab_strip_proc_ =
+      reinterpret_cast<WNDPROC>(SetWindowLongPtrW(tab_strip_, GWLP_WNDPROC,
+                                                  reinterpret_cast<LONG_PTR>(&NativeWindow::TabStripProc)));
+}
+
+void NativeWindow::AttachSettingsPanelSubclass() {
+  if (settings_panel_ == nullptr) {
+    return;
+  }
+
+  SetWindowLongPtrW(settings_panel_, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
+  original_settings_panel_proc_ = reinterpret_cast<WNDPROC>(
+      SetWindowLongPtrW(settings_panel_, GWLP_WNDPROC,
+                        reinterpret_cast<LONG_PTR>(&NativeWindow::SettingsPanelProc)));
 }
 
 void NativeWindow::DestroyTabControls() {
@@ -292,12 +417,39 @@ void NativeWindow::DestroyTabControls() {
   }
 }
 
+void NativeWindow::EnsureTabButtons(TabChrome& chrome, const browser::tabs::TabState& tab, bool is_active) {
+  const DWORD button_style = WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON | (is_active ? BS_DEFPUSHBUTTON : 0);
+
+  if (chrome.button == nullptr) {
+    chrome.button =
+        CreateWindowExW(0, L"BUTTON", L"", button_style, 0, 0, kTabButtonWidth, 30, tab_strip_,
+                        reinterpret_cast<HMENU>(
+                            static_cast<INT_PTR>(kTabBaseId + static_cast<int>(chrome.id))),
+                        instance_, nullptr);
+    SendMessageW(chrome.button, WM_SETFONT,
+                 reinterpret_cast<WPARAM>(GetStockObject(DEFAULT_GUI_FONT)), TRUE);
+  }
+
+  if (chrome.close_button == nullptr) {
+    chrome.close_button =
+        CreateWindowExW(0, L"BUTTON", L"x", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 0, 0, kTabCloseWidth, 30,
+                        tab_strip_,
+                        reinterpret_cast<HMENU>(
+                            static_cast<INT_PTR>(kTabCloseBaseId + static_cast<int>(chrome.id))),
+                        instance_, nullptr);
+    SendMessageW(chrome.close_button, WM_SETFONT,
+                 reinterpret_cast<WPARAM>(GetStockObject(DEFAULT_GUI_FONT)), TRUE);
+  }
+
+  SetWindowTextW(chrome.button, MakeTabLabel(tab).c_str());
+  ShowWindow(chrome.button, SW_SHOW);
+  ShowWindow(chrome.close_button, SW_SHOW);
+}
+
 void NativeWindow::RebuildTabControls() {
   if (tab_strip_ == nullptr) {
     return;
   }
-
-  DestroyTabControls();
 
   for (const auto& tab : tabs_) {
     EnsureTabHost(tab.id);
@@ -312,17 +464,7 @@ void NativeWindow::RebuildTabControls() {
     }
 
     const bool is_active = active_tab_id_.has_value() && active_tab_id_.value() == chrome.id;
-    const DWORD button_style = WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON | (is_active ? BS_DEFPUSHBUTTON : 0);
-    chrome.button = CreateWindowExW(0, L"BUTTON", MakeTabLabel(*in_model).c_str(), button_style, 0, 0,
-                                    120, 30, window_,
-                                    reinterpret_cast<HMENU>(static_cast<INT_PTR>(
-                                        kTabBaseId + static_cast<int>(chrome.id))),
-                                    instance_, nullptr);
-    chrome.close_button = CreateWindowExW(
-        0, L"BUTTON", L"x", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 0, 0, 26, 30, window_,
-        reinterpret_cast<HMENU>(static_cast<INT_PTR>(
-            kTabCloseBaseId + static_cast<int>(chrome.id))),
-        instance_, nullptr);
+    EnsureTabButtons(chrome, *in_model, is_active);
 
     if (chrome.placeholder != nullptr) {
       SetWindowTextW(chrome.placeholder, ToWide(content_text_).c_str());
@@ -344,6 +486,84 @@ void NativeWindow::RebuildTabControls() {
   ResizeChildControls(rect.right - rect.left, rect.bottom - rect.top);
 }
 
+void NativeWindow::RefreshDownloadsView() {
+  if (downloads_list_ == nullptr) {
+    return;
+  }
+
+  SendMessageW(downloads_list_, LB_RESETCONTENT, 0, 0);
+  if (downloads_.empty()) {
+    SendMessageW(downloads_list_, LB_ADDSTRING, 0,
+                 reinterpret_cast<LPARAM>(L"No downloads yet."));
+    return;
+  }
+
+  for (const auto& record : downloads_) {
+    const std::wstring line = ToWide(record.status + " | " + record.target_path + " | " + record.url);
+    SendMessageW(downloads_list_, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(line.c_str()));
+  }
+}
+
+void NativeWindow::RefreshHistoryView() {
+  if (history_list_ == nullptr) {
+    return;
+  }
+
+  SendMessageW(history_list_, LB_RESETCONTENT, 0, 0);
+  if (history_.empty()) {
+    SendMessageW(history_list_, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"No history yet."));
+    return;
+  }
+
+  for (auto it = history_.rbegin(); it != history_.rend(); ++it) {
+    const std::wstring line = ToWide(it->title + " | " + it->url);
+    SendMessageW(history_list_, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(line.c_str()));
+  }
+}
+
+void NativeWindow::RefreshBookmarksView() {
+  if (bookmarks_list_ == nullptr) {
+    return;
+  }
+
+  SendMessageW(bookmarks_list_, LB_RESETCONTENT, 0, 0);
+  if (bookmarks_.empty()) {
+    SendMessageW(bookmarks_list_, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"No bookmarks yet."));
+    return;
+  }
+
+  for (auto it = bookmarks_.rbegin(); it != bookmarks_.rend(); ++it) {
+    const std::wstring line = ToWide(it->title + " | " + it->url);
+    SendMessageW(bookmarks_list_, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(line.c_str()));
+  }
+}
+
+void NativeWindow::RefreshSettingsView() {
+  if (settings_summary_ == nullptr || settings_startup_edit_ == nullptr) {
+    return;
+  }
+
+  const std::string summary = "Engine: " + settings_state_.engine_name + "\r\n" +
+                              "Profile: " + settings_state_.profile_name + "\r\n" +
+                              "Private Mode: " + std::string(settings_state_.private_mode ? "On" : "Off") +
+                              "\r\n" + "Profile Path: " + settings_state_.profile_path +
+                              "\r\n\r\nStartup URL:";
+  SetWindowTextW(settings_summary_, ToWide(summary).c_str());
+  SetWindowTextW(settings_startup_edit_, ToWide(settings_state_.startup_url).c_str());
+}
+
+void NativeWindow::SaveStartupUrlFromPanel() {
+  if (settings_startup_edit_ == nullptr || callbacks_.on_save_startup_url == nullptr) {
+    return;
+  }
+
+  const int length = GetWindowTextLengthW(settings_startup_edit_);
+  std::wstring buffer(static_cast<size_t>(length) + 1, L'\0');
+  GetWindowTextW(settings_startup_edit_, buffer.data(), length + 1);
+  buffer.resize(static_cast<size_t>(length));
+  callbacks_.on_save_startup_url(ToNarrow(buffer));
+}
+
 void NativeWindow::ResizeChildControls(int width, int height) {
   constexpr int padding = 12;
   constexpr int tab_strip_height = 36;
@@ -351,6 +571,13 @@ void NativeWindow::ResizeChildControls(int width, int height) {
   constexpr int button_width = 70;
   constexpr int small_button_width = 44;
   constexpr int go_width = 50;
+  constexpr int private_button_width = 76;
+  constexpr int bookmark_button_width = 92;
+  constexpr int settings_button_width = 86;
+  constexpr int history_button_width = 80;
+  constexpr int downloads_button_width = 90;
+  constexpr int bookmarks_button_width = 94;
+  constexpr int downloads_panel_width = 320;
 
   const int tab_strip_x = padding;
   const int tab_strip_y = padding;
@@ -362,9 +589,11 @@ void NativeWindow::ResizeChildControls(int width, int height) {
       continue;
     }
 
-    MoveWindow(chrome.button, tab_strip_x + tab_x, tab_strip_y + 2, 136, 30, TRUE);
-    MoveWindow(chrome.close_button, tab_strip_x + tab_x + 110, tab_strip_y + 2, 24, 30, TRUE);
-    tab_x += 142;
+    SetWindowPos(chrome.button, HWND_TOP, tab_x, 2, kTabButtonWidth, 30,
+                 SWP_SHOWWINDOW);
+    SetWindowPos(chrome.close_button, HWND_TOP, tab_x + kTabButtonWidth + 2, 2, kTabCloseWidth, 30,
+                 SWP_SHOWWINDOW);
+    tab_x += kTabSlotWidth;
   }
 
   int x = padding;
@@ -378,17 +607,91 @@ void NativeWindow::ResizeChildControls(int width, int height) {
   MoveWindow(stop_button_, x, toolbar_y, 60, toolbar_height, TRUE);
   x += 66;
   MoveWindow(new_tab_button_, x, toolbar_y, button_width, toolbar_height, TRUE);
-  x += button_width + 8;
+  x += button_width + 6;
+  MoveWindow(private_button_, x, toolbar_y, private_button_width, toolbar_height, TRUE);
+  x += private_button_width + 8;
 
-  const int address_width = width - x - go_width - padding * 2;
+  const int address_width =
+      width - x - go_width - bookmark_button_width - settings_button_width - history_button_width -
+      downloads_button_width - bookmarks_button_width - padding * 7;
   MoveWindow(address_edit_, x, toolbar_y, address_width > 120 ? address_width : 120, toolbar_height,
              TRUE);
-  MoveWindow(go_button_, width - padding - go_width, toolbar_y, go_width, toolbar_height, TRUE);
+  const int bookmarks_button_x = width - padding - bookmarks_button_width;
+  const int downloads_button_x = bookmarks_button_x - downloads_button_width - 6;
+  const int history_button_x = downloads_button_x - history_button_width - 6;
+  const int settings_button_x = history_button_x - settings_button_width - 6;
+  const int bookmark_button_x = settings_button_x - bookmark_button_width - 6;
+  MoveWindow(bookmark_button_, bookmark_button_x, toolbar_y, bookmark_button_width, toolbar_height,
+             TRUE);
+  MoveWindow(settings_button_, settings_button_x, toolbar_y, settings_button_width, toolbar_height,
+             TRUE);
+  MoveWindow(history_button_, history_button_x, toolbar_y, history_button_width, toolbar_height,
+             TRUE);
+  MoveWindow(downloads_button_, downloads_button_x, toolbar_y, downloads_button_width, toolbar_height,
+             TRUE);
+  MoveWindow(bookmarks_button_, bookmarks_button_x, toolbar_y, bookmarks_button_width, toolbar_height,
+             TRUE);
+  MoveWindow(go_button_, bookmark_button_x - go_width - 6, toolbar_y, go_width, toolbar_height, TRUE);
 
   const int content_y = toolbar_y + toolbar_height + 12;
-  const int content_width = width - padding * 2;
+  const int content_width =
+      width - padding * 2 -
+      ((downloads_visible_ || history_visible_ || bookmarks_visible_ || settings_visible_)
+           ? downloads_panel_width + padding
+           : 0);
   const int content_height = height - content_y - padding;
   MoveWindow(content_area_, padding, content_y, content_width, content_height, TRUE);
+  if (downloads_visible_) {
+    ShowWindow(downloads_panel_, SW_SHOW);
+    ShowWindow(history_panel_, SW_HIDE);
+    ShowWindow(bookmarks_panel_, SW_HIDE);
+    ShowWindow(settings_panel_, SW_HIDE);
+    ShowWindow(downloads_list_, SW_SHOW);
+    MoveWindow(downloads_panel_, padding + content_width + padding, content_y, downloads_panel_width,
+               content_height, TRUE);
+    MoveWindow(downloads_list_, 8, 8, downloads_panel_width - 16, content_height - 16, TRUE);
+  } else if (history_visible_) {
+    ShowWindow(history_panel_, SW_SHOW);
+    ShowWindow(downloads_panel_, SW_HIDE);
+    ShowWindow(bookmarks_panel_, SW_HIDE);
+    ShowWindow(settings_panel_, SW_HIDE);
+    ShowWindow(history_list_, SW_SHOW);
+    MoveWindow(history_panel_, padding + content_width + padding, content_y, downloads_panel_width,
+               content_height, TRUE);
+    MoveWindow(history_list_, 8, 8, downloads_panel_width - 16, content_height - 16, TRUE);
+  } else if (bookmarks_visible_) {
+    ShowWindow(bookmarks_panel_, SW_SHOW);
+    ShowWindow(history_panel_, SW_HIDE);
+    ShowWindow(downloads_panel_, SW_HIDE);
+    ShowWindow(settings_panel_, SW_HIDE);
+    ShowWindow(bookmarks_list_, SW_SHOW);
+    MoveWindow(bookmarks_panel_, padding + content_width + padding, content_y, downloads_panel_width,
+               content_height, TRUE);
+    MoveWindow(bookmarks_list_, 8, 8, downloads_panel_width - 16, content_height - 16, TRUE);
+  } else if (settings_visible_) {
+    ShowWindow(settings_panel_, SW_SHOW);
+    ShowWindow(bookmarks_panel_, SW_HIDE);
+    ShowWindow(history_panel_, SW_HIDE);
+    ShowWindow(downloads_panel_, SW_HIDE);
+    MoveWindow(settings_panel_, padding + content_width + padding, content_y, downloads_panel_width,
+               content_height, TRUE);
+    MoveWindow(settings_summary_, 10, 10, downloads_panel_width - 20, 120, TRUE);
+    MoveWindow(settings_startup_edit_, 10, 138, downloads_panel_width - 20, 28, TRUE);
+    MoveWindow(settings_save_button_, 10, 176, 140, 30, TRUE);
+  } else {
+    if (downloads_panel_ != nullptr) {
+      ShowWindow(downloads_panel_, SW_HIDE);
+    }
+    if (history_panel_ != nullptr) {
+      ShowWindow(history_panel_, SW_HIDE);
+    }
+    if (bookmarks_panel_ != nullptr) {
+      ShowWindow(bookmarks_panel_, SW_HIDE);
+    }
+    if (settings_panel_ != nullptr) {
+      ShowWindow(settings_panel_, SW_HIDE);
+    }
+  }
 
   for (auto& chrome : tab_chrome_) {
     if (chrome.host != nullptr) {
@@ -464,8 +767,69 @@ LRESULT NativeWindow::HandleMessage(UINT message, WPARAM w_param, LPARAM l_param
         callbacks_.on_new_tab();
         return 0;
       }
+      if (control_id == kPrivateButton && callbacks_.on_open_private_window != nullptr) {
+        callbacks_.on_open_private_window();
+        return 0;
+      }
       if (control_id == kGoButton && notification == BN_CLICKED) {
         SubmitAddressBar();
+        return 0;
+      }
+      if (control_id == kBookmarkButton && notification == BN_CLICKED &&
+          callbacks_.on_add_bookmark != nullptr) {
+        callbacks_.on_add_bookmark();
+        return 0;
+      }
+      if (control_id == kSettingsButton && notification == BN_CLICKED) {
+        settings_visible_ = !settings_visible_;
+        if (settings_visible_) {
+          history_visible_ = false;
+          downloads_visible_ = false;
+          bookmarks_visible_ = false;
+        }
+        RECT rect = {};
+        GetClientRect(window_, &rect);
+        ResizeChildControls(rect.right - rect.left, rect.bottom - rect.top);
+        return 0;
+      }
+      if (control_id == kSettingsSaveButton && notification == BN_CLICKED) {
+        SaveStartupUrlFromPanel();
+        return 0;
+      }
+      if (control_id == kDownloadsButton && notification == BN_CLICKED) {
+        downloads_visible_ = !downloads_visible_;
+        if (downloads_visible_) {
+          history_visible_ = false;
+          bookmarks_visible_ = false;
+          settings_visible_ = false;
+        }
+        RECT rect = {};
+        GetClientRect(window_, &rect);
+        ResizeChildControls(rect.right - rect.left, rect.bottom - rect.top);
+        return 0;
+      }
+      if (control_id == kHistoryButton && notification == BN_CLICKED) {
+        history_visible_ = !history_visible_;
+        if (history_visible_) {
+          downloads_visible_ = false;
+          bookmarks_visible_ = false;
+          settings_visible_ = false;
+        }
+        RECT rect = {};
+        GetClientRect(window_, &rect);
+        ResizeChildControls(rect.right - rect.left, rect.bottom - rect.top);
+        return 0;
+      }
+      if (control_id == kBookmarksButton && notification == BN_CLICKED) {
+        bookmarks_visible_ = !bookmarks_visible_;
+        if (bookmarks_visible_) {
+          history_visible_ = false;
+          downloads_visible_ = false;
+          settings_visible_ = false;
+        }
+        RECT rect = {};
+        GetClientRect(window_, &rect);
+        ResizeChildControls(rect.right - rect.left, rect.bottom - rect.top);
         return 0;
       }
       if (control_id >= kTabBaseId && control_id < kTabCloseBaseId &&
@@ -473,7 +837,8 @@ LRESULT NativeWindow::HandleMessage(UINT message, WPARAM w_param, LPARAM l_param
         callbacks_.on_select_tab(static_cast<browser::tabs::TabId>(control_id - kTabBaseId));
         return 0;
       }
-      if (control_id >= kTabCloseBaseId && callbacks_.on_close_tab != nullptr) {
+      if (control_id >= kTabCloseBaseId && control_id < kTabCloseBaseId + kMaxTrackedTabs &&
+          callbacks_.on_close_tab != nullptr) {
         callbacks_.on_close_tab(static_cast<browser::tabs::TabId>(control_id - kTabCloseBaseId));
         return 0;
       }
@@ -495,6 +860,22 @@ LRESULT NativeWindow::HandleMessage(UINT message, WPARAM w_param, LPARAM l_param
   return DefWindowProcW(window_, message, w_param, l_param);
 }
 
+LRESULT NativeWindow::HandleTabStripMessage(UINT message, WPARAM w_param, LPARAM l_param) {
+  if (message == WM_COMMAND) {
+    return SendMessageW(window_, message, w_param, l_param);
+  }
+
+  return CallWindowProcW(original_tab_strip_proc_, tab_strip_, message, w_param, l_param);
+}
+
+LRESULT NativeWindow::HandleSettingsPanelMessage(UINT message, WPARAM w_param, LPARAM l_param) {
+  if (message == WM_COMMAND) {
+    return SendMessageW(window_, message, w_param, l_param);
+  }
+
+  return CallWindowProcW(original_settings_panel_proc_, settings_panel_, message, w_param, l_param);
+}
+
 LRESULT CALLBACK NativeWindow::WindowProc(HWND window, UINT message, WPARAM w_param, LPARAM l_param) {
   NativeWindow* self = nullptr;
 
@@ -509,6 +890,25 @@ LRESULT CALLBACK NativeWindow::WindowProc(HWND window, UINT message, WPARAM w_pa
 
   if (self != nullptr) {
     return self->HandleMessage(message, w_param, l_param);
+  }
+
+  return DefWindowProcW(window, message, w_param, l_param);
+}
+
+LRESULT CALLBACK NativeWindow::TabStripProc(HWND window, UINT message, WPARAM w_param, LPARAM l_param) {
+  auto* self = reinterpret_cast<NativeWindow*>(GetWindowLongPtrW(window, GWLP_USERDATA));
+  if (self != nullptr) {
+    return self->HandleTabStripMessage(message, w_param, l_param);
+  }
+
+  return DefWindowProcW(window, message, w_param, l_param);
+}
+
+LRESULT CALLBACK NativeWindow::SettingsPanelProc(HWND window, UINT message, WPARAM w_param,
+                                                 LPARAM l_param) {
+  auto* self = reinterpret_cast<NativeWindow*>(GetWindowLongPtrW(window, GWLP_USERDATA));
+  if (self != nullptr) {
+    return self->HandleSettingsPanelMessage(message, w_param, l_param);
   }
 
   return DefWindowProcW(window, message, w_param, l_param);

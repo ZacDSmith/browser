@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 
+#include "browser/navigation/internal_pages.h"
 #include "platform/shared/browser_engine.h"
 
 namespace browser::navigation {
@@ -12,7 +13,7 @@ NavigationController::NavigationController(platform::shared::IBrowserEngine& eng
 
 std::string NavigationController::NormalizeInput(const std::string& input) const {
   if (input.empty()) {
-    return "browser://newtab";
+    return kNewTabUrl;
   }
 
   if (input.find("://") != std::string::npos) {

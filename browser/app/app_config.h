@@ -16,7 +16,7 @@ struct AppConfig {
   std::filesystem::path data_root = "data";
   bool private_mode = false;
   bool enable_cef = false;
-  std::string startup_url = "https://example.com";
+  std::string startup_url;
 };
 
 AppConfig MakeDefaultConfig();

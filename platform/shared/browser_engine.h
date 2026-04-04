@@ -16,6 +16,8 @@ class IBrowserEngineObserver {
   virtual void OnTabTitleChanged(browser::tabs::TabId tab_id, const std::string& title) = 0;
   virtual void OnTabLoadingStateChanged(browser::tabs::TabId tab_id, bool is_loading,
                                         bool can_go_back, bool can_go_forward) = 0;
+  virtual void OnDownloadUpdated(browser::tabs::TabId tab_id, const std::string& url,
+                                 const std::string& target_path, const std::string& status) = 0;
 };
 
 class IBrowserEngine {

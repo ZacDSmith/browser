@@ -27,6 +27,22 @@ class StubNativeWindow final : public browser::window::INativeWindow {
     is_loading_ = is_loading;
   }
 
+  void SetDownloadsRecords(
+      const std::vector<browser::downloads::DownloadRecord>& records) override {
+    downloads_ = records;
+  }
+
+  void SetHistoryEntries(
+      const std::vector<browser::history::HistoryEntry>& entries) override {
+    history_ = entries;
+  }
+  void SetBookmarks(const std::vector<browser::bookmarks::Bookmark>& items) override {
+    bookmarks_ = items;
+  }
+  void SetSettingsState(const browser::window::SettingsViewModel& settings) override {
+    settings_ = settings;
+  }
+
   void SetTabContentAttached(browser::tabs::TabId, bool) override {}
 
   void UpdateTabs(const std::vector<browser::tabs::TabState>& tabs,
@@ -52,6 +68,10 @@ class StubNativeWindow final : public browser::window::INativeWindow {
   bool can_go_back_ = false;
   bool can_go_forward_ = false;
   bool is_loading_ = false;
+  std::vector<browser::downloads::DownloadRecord> downloads_;
+  std::vector<browser::history::HistoryEntry> history_;
+  std::vector<browser::bookmarks::Bookmark> bookmarks_;
+  browser::window::SettingsViewModel settings_;
 };
 
 }  // namespace

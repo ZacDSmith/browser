@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <memory>
 
 #include "browser/app/app_config.h"
@@ -21,11 +22,22 @@ class SettingsStore;
 
 namespace browser::window {
 
+using NativeWindowFactory =
+    std::function<std::unique_ptr<INativeWindow>(const browser::app::AppConfig&, NativeWindowCallbacks)>;
+using PrivateWindowLauncher = std::function<bool(const browser::app::AppConfig&)>;
+
 class WindowController : public platform::shared::IBrowserEngineObserver {
  public:
   WindowController(const browser::app::AppConfig& config, browser::settings::SettingsStore& settings,
                    browser::profiles::ProfileManager& profiles,
                    platform::shared::IBrowserEngine& engine);
+  WindowController(const browser::app::AppConfig& config, browser::settings::SettingsStore& settings,
+                   browser::profiles::ProfileManager& profiles,
+                   platform::shared::IBrowserEngine& engine, NativeWindowFactory native_window_factory);
+  WindowController(const browser::app::AppConfig& config, browser::settings::SettingsStore& settings,
+                   browser::profiles::ProfileManager& profiles,
+                   platform::shared::IBrowserEngine& engine, NativeWindowFactory native_window_factory,
+                   PrivateWindowLauncher private_window_launcher);
 
   int Run();
 
@@ -33,16 +45,22 @@ class WindowController : public platform::shared::IBrowserEngineObserver {
   void OnTabTitleChanged(browser::tabs::TabId tab_id, const std::string& title) override;
   void OnTabLoadingStateChanged(browser::tabs::TabId tab_id, bool is_loading, bool can_go_back,
                                 bool can_go_forward) override;
+  void OnDownloadUpdated(browser::tabs::TabId tab_id, const std::string& url,
+                         const std::string& target_path, const std::string& status) override;
 
  private:
   void BindCallbacks();
   void OpenInitialTab();
   browser::tabs::TabId CreateTab(const std::string& input);
+  void OpenPrivateWindow();
+  void AddBookmarkForActiveTab();
+  void SaveStartupUrl(const std::string& input);
   void ActivateTab(browser::tabs::TabId id);
   void CloseTab(browser::tabs::TabId id);
   void NavigateActiveTab(const std::string& input);
   void SyncTabsUi();
   void SyncActiveTabUi();
+  void SyncSettingsUi();
 
   const browser::app::AppConfig& config_;
   browser::settings::SettingsStore& settings_;
@@ -54,6 +72,8 @@ class WindowController : public platform::shared::IBrowserEngineObserver {
   browser::bookmarks::BookmarksService bookmarks_;
   browser::history::HistoryService history_;
   std::unique_ptr<INativeWindow> native_window_;
+  NativeWindowFactory native_window_factory_;
+  PrivateWindowLauncher private_window_launcher_;
   bool shell_ready_ = false;
   bool engine_ready_ = false;
 };

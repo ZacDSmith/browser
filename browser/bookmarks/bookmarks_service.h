@@ -12,7 +12,7 @@ struct Bookmark {
 
 class BookmarksService {
  public:
-  void Add(const std::string& title, const std::string& url);
+  bool Add(const std::string& title, const std::string& url);
   const std::vector<Bookmark>& items() const;
 
  private:

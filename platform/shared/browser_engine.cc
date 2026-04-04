@@ -6,6 +6,7 @@
 #include <utility>
 #include <vector>
 
+#include "browser/navigation/internal_pages.h"
 #include "platform/shared/cef_bootstrap.h"
 #if defined(BROWSER_ENABLE_CEF)
 #include "platform/shared/cef_browser_engine.h"
@@ -30,7 +31,8 @@ class MockBrowserEngine final : public IBrowserEngine {
     status_text_ = "Mock engine attached.\r\nURL: " + initial_url;
     if (observer_ != nullptr) {
       observer_->OnTabAddressChanged(tab_id, initial_url);
-      observer_->OnTabTitleChanged(tab_id, initial_url);
+      observer_->OnTabTitleChanged(
+          tab_id, browser::navigation::IsNewTabUrl(initial_url) ? "New Tab" : initial_url);
       observer_->OnTabLoadingStateChanged(tab_id, false, false, false);
     }
     return true;
@@ -56,7 +58,7 @@ class MockBrowserEngine final : public IBrowserEngine {
     status_text_ = "Mock engine attached.\r\nURL: " + url;
     if (observer_ != nullptr) {
       observer_->OnTabAddressChanged(tab_id, url);
-      observer_->OnTabTitleChanged(tab_id, url);
+      observer_->OnTabTitleChanged(tab_id, browser::navigation::IsNewTabUrl(url) ? "New Tab" : url);
       observer_->OnTabLoadingStateChanged(tab_id, false, true, false);
     }
   }
